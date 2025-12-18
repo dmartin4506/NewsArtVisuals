@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: ankane/pgvector:latest
+    container_name: newsart_postgres
+    environment:
+      POSTGRES_DB: newsartvisuals
+      POSTGRES_USER: newsuser
+      POSTGRES_PASSWORD: newspass
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U newsuser -d newsartvisuals"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: newsart_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: newsart_backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://newsuser:newspass@postgres:5432/newsartvisuals
+      REDIS_URL: redis://redis:6379/0
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+      SCRAPE_SCHEDULE: "0 0 * * 0"
+      MAX_ARTICLES_PER_SOURCE: 50
+      SPACY_MODEL: en_core_web_lg
+      SENTENCE_TRANSFORMER_MODEL: all-MiniLM-L6-v2
+      SENTIMENT_MODEL: distilbert-base-uncased-finetuned-sst-2-english
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - model_cache:/root/.cache
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  postgres_data:
+  redis_data:
+  model_cache:
+
+
